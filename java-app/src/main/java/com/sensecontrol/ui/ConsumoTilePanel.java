@@ -13,40 +13,72 @@ import java.util.Optional;
  * Tile de consumo de um sensor (Etapa 3) - equivalente ao ConsumoTile.tsx
  * do dashboard React antigo: mostra o consumo acumulado do dia e a última
  * leitura recebida.
+ *
+ * Visual em formato de "card": fundo arredondado com leve tingimento da cor
+ * do sensor, desenhado à mão (paintComponent) em vez de um JPanel com borda
+ * grossa - o FlatLaf (ver Main.aplicarTemaVisual) já deixa os componentes
+ * padrão (botão, checkbox, campo de texto) modernos, mas um card customizado
+ * como este precisa ser desenhado manualmente mesmo com FlatLaf.
  */
 public class ConsumoTilePanel extends JPanel {
 
     private static final ZoneId FUSO_HORARIO = ZoneId.of("America/Sao_Paulo");
     private static final DateTimeFormatter FORMATO_HORA = DateTimeFormatter.ofPattern("HH:mm:ss");
+    private static final int RAIO_CANTO = 18;
 
     private final Sensor sensor;
+    private final Color corTema;
     private final JLabel tituloLabel = new JLabel();
     private final JLabel consumoHojeLabel = new JLabel();
     private final JLabel ultimaLeituraLabel = new JLabel();
 
     public ConsumoTilePanel(Sensor sensor, Color corTema) {
         this.sensor = sensor;
+        this.corTema = corTema;
 
+        setOpaque(false);
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-        setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(corTema, 2, true),
-                BorderFactory.createEmptyBorder(12, 16, 12, 16)));
+        setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
 
+        String icone = (sensor == Sensor.AGUA) ? "💧" : "⚡"; // 💧 / ⚡
         String nomeExibicao = (sensor == Sensor.AGUA) ? "Água" : "Energia";
-        tituloLabel.setText(nomeExibicao);
+        tituloLabel.setText(icone + "  " + nomeExibicao);
         tituloLabel.setFont(tituloLabel.getFont().deriveFont(Font.BOLD, 16f));
         tituloLabel.setForeground(corTema);
+        tituloLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        consumoHojeLabel.setFont(consumoHojeLabel.getFont().deriveFont(Font.BOLD, 26f));
+        consumoHojeLabel.setFont(consumoHojeLabel.getFont().deriveFont(Font.BOLD, 28f));
+        consumoHojeLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+
         ultimaLeituraLabel.setForeground(Color.GRAY);
+        ultimaLeituraLabel.setFont(ultimaLeituraLabel.getFont().deriveFont(13f));
+        ultimaLeituraLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         add(tituloLabel);
-        add(Box.createVerticalStrut(6));
+        add(Box.createVerticalStrut(10));
         add(consumoHojeLabel);
-        add(Box.createVerticalStrut(4));
+        add(Box.createVerticalStrut(6));
         add(ultimaLeituraLabel);
 
         exibirCarregando();
+    }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+        // Fundo levemente tingido com a cor do tema (alpha baixo) - funciona em cima de
+        // qualquer cor de fundo do container, então não precisa ser recalculado se o tema mudar.
+        g2.setColor(new Color(corTema.getRed(), corTema.getGreen(), corTema.getBlue(), 26));
+        g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, RAIO_CANTO, RAIO_CANTO);
+
+        g2.setColor(new Color(corTema.getRed(), corTema.getGreen(), corTema.getBlue(), 110));
+        g2.setStroke(new BasicStroke(1.4f));
+        g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, RAIO_CANTO, RAIO_CANTO);
+
+        g2.dispose();
+        super.paintComponent(g);
     }
 
     public void exibirCarregando() {

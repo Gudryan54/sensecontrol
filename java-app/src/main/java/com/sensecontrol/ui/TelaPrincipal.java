@@ -47,7 +47,7 @@ public class TelaPrincipal extends JFrame {
     private final RecomendacaoRepositorio recomendacaoRepositorio = new RecomendacaoRepositorio();
     private final SimuladorSensores simuladorSensores = new SimuladorSensores();
 
-    private final JLabel statusLabel = new JLabel("Conectando ao MongoDB...");
+    private final JLabel statusLabel = new JLabel();
     private final ConsumoTilePanel tileAgua = new ConsumoTilePanel(Sensor.AGUA, COR_AGUA);
     private final ConsumoTilePanel tileEnergia = new ConsumoTilePanel(Sensor.ENERGIA, COR_ENERGIA);
     private final HistoricoPanel chartAgua = new HistoricoPanel(COR_AGUA);
@@ -62,6 +62,7 @@ public class TelaPrincipal extends JFrame {
     public TelaPrincipal() {
         super("SenseControl - Java");
         montarLayout();
+        definirStatus("Conectando ao MongoDB...", Color.GRAY);
         testarConexaoInicial();
 
         addWindowListener(new WindowAdapter() {
@@ -75,20 +76,32 @@ public class TelaPrincipal extends JFrame {
 
     private void montarLayout() {
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setSize(900, 620);
+        setSize(980, 680);
+        setMinimumSize(new Dimension(760, 560));
         setLocationRelativeTo(null);
-        setLayout(new BorderLayout(10, 10));
+        setLayout(new BorderLayout(14, 14));
+        ((JComponent) getContentPane()).setBorder(BorderFactory.createEmptyBorder(4, 4, 10, 10));
 
-        JPanel topo = new JPanel(new BorderLayout());
+        // Título e status em linhas separadas (empilhados), de propósito: um JLabel de status
+        // com mensagem de erro longa (ex.: "configure SENSECONTROL_MONGO_URI...") não quebra
+        // linha sozinho, e colocá-lo ao lado do título na mesma linha (BorderLayout.WEST/EAST)
+        // fazia as duas sobreporem quando o texto era maior que o espaço disponível.
+        JPanel topo = new JPanel();
+        topo.setLayout(new BoxLayout(topo, BoxLayout.Y_AXIS));
         topo.setBorder(BorderFactory.createEmptyBorder(8, 12, 0, 12));
+
         JLabel titulo = new JLabel("SenseControl");
         titulo.setFont(titulo.getFont().deriveFont(Font.BOLD, 20f));
-        topo.add(titulo, BorderLayout.WEST);
-        topo.add(statusLabel, BorderLayout.EAST);
+        titulo.setAlignmentX(Component.LEFT_ALIGNMENT);
+        statusLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        topo.add(titulo);
+        topo.add(Box.createVerticalStrut(4));
+        topo.add(statusLabel);
         add(topo, BorderLayout.NORTH);
 
-        JPanel grade = new JPanel(new GridLayout(2, 2, 12, 12));
-        grade.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 0));
+        JPanel grade = new JPanel(new GridLayout(2, 2, 16, 16));
+        grade.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 8));
         grade.add(tileAgua);
         grade.add(tileEnergia);
         grade.add(envolverComTitulo(chartAgua, "Histórico diário - água"));
@@ -97,13 +110,27 @@ public class TelaPrincipal extends JFrame {
 
         add(painelAlertas, BorderLayout.EAST);
 
-        JPanel controles = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 8));
-        controles.setBorder(BorderFactory.createEmptyBorder(0, 12, 8, 12));
+        JPanel controles = new JPanel(new FlowLayout(FlowLayout.LEFT, 14, 10));
+        controles.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, new Color(0, 0, 0, 25)),
+                BorderFactory.createEmptyBorder(6, 12, 8, 12)));
         botaoSimulador.addActionListener(e -> alternarSimulador());
         checkboxAnomalia.addActionListener(e -> simuladorSensores.alternarModoAnomalia(checkboxAnomalia.isSelected()));
         controles.add(botaoSimulador);
         controles.add(checkboxAnomalia);
         add(controles, BorderLayout.SOUTH);
+    }
+
+    /**
+     * Define o texto/cor do status, com quebra de linha forçada via HTML - mensagens de erro
+     * do driver do MongoDB podem ser bem longas (ex.: IP não liberado no Network Access) e um
+     * JLabel comum não quebra linha sozinho, só estoura a largura (foi exatamente isso que
+     * sobrepôs o título "SenseControl" na primeira versão desta tela).
+     */
+    private void definirStatus(String texto, Color cor) {
+        String textoEscapado = texto.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        statusLabel.setText("<html><div style='width:820px;'>" + textoEscapado + "</div></html>");
+        statusLabel.setForeground(cor);
     }
 
     private JPanel envolverComTitulo(JComponent componente, String titulo) {
@@ -140,13 +167,11 @@ public class TelaPrincipal extends JFrame {
                 }
 
                 if (erro == null) {
-                    statusLabel.setText("Conectado ao MongoDB");
-                    statusLabel.setForeground(new Color(0x1E7A34));
+                    definirStatus("Conectado ao MongoDB", new Color(0x1E7A34));
                     timerAtualizacao.start();
                     atualizarDadosEmBackground();
                 } else {
-                    statusLabel.setText("Falha ao conectar: " + erro);
-                    statusLabel.setForeground(new Color(0xB3261E));
+                    definirStatus("Falha ao conectar: " + erro, new Color(0xB3261E));
                 }
             }
         }.execute();
@@ -185,13 +210,11 @@ public class TelaPrincipal extends JFrame {
                     chartEnergia.atualizar(dados.historicoEnergia(), Sensor.ENERGIA.getUnidadeMedida());
                     painelAlertas.atualizar(dados.alertas(), dados.recomendacoes());
 
-                    statusLabel.setText("Conectado ao MongoDB");
-                    statusLabel.setForeground(new Color(0x1E7A34));
+                    definirStatus("Conectado ao MongoDB", new Color(0x1E7A34));
                 } catch (Exception e) {
                     tileAgua.exibirErro("Erro ao consultar o banco");
                     tileEnergia.exibirErro("Erro ao consultar o banco");
-                    statusLabel.setText("Erro ao atualizar: " + e.getMessage());
-                    statusLabel.setForeground(new Color(0xB3261E));
+                    definirStatus("Erro ao atualizar: " + e.getMessage(), new Color(0xB3261E));
                 }
             }
         }.execute();

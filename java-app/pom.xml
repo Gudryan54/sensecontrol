@@ -23,6 +23,7 @@
 
     <mongodb.driver.version>5.2.1</mongodb.driver.version>
     <junit.version>5.10.2</junit.version>
+    <flatlaf.version>3.4.1</flatlaf.version>
   </properties>
 
   <dependencies>
@@ -31,6 +32,18 @@
       <groupId>org.mongodb</groupId>
       <artifactId>mongodb-driver-sync</artifactId>
       <version>${mongodb.driver.version}</version>
+    </dependency>
+
+    <!--
+      Tema visual (Look and Feel) para o Swing - sem isso, a interface usa o
+      tema padrao do Java (Metal), que parece datado. FlatLaf e uma biblioteca
+      pura Java, so troca a aparencia dos componentes (botoes, checkbox,
+      campos, bordas) para um visual flat/moderno - nao muda nada da logica.
+    -->
+    <dependency>
+      <groupId>com.formdev</groupId>
+      <artifactId>flatlaf</artifactId>
+      <version>${flatlaf.version}</version>
     </dependency>
 
     <!-- Testes -->

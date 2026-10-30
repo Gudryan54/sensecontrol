@@ -24,15 +24,21 @@ public class PainelAlertas extends JPanel {
 
     public PainelAlertas() {
         setLayout(new BorderLayout());
-        setBorder(BorderFactory.createTitledBorder("Alertas e recomendações"));
-        setPreferredSize(new Dimension(260, 0));
+        setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createEmptyBorder(10, 10, 10, 0),
+                BorderFactory.createTitledBorder("Alertas e recomendações")));
+        setPreferredSize(new Dimension(280, 0));
 
         areaTexto.setEditable(false);
         areaTexto.setLineWrap(true);
         areaTexto.setWrapStyleWord(true);
+        areaTexto.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
+        areaTexto.setFont(areaTexto.getFont().deriveFont(13f));
         areaTexto.setText("Nenhum alerta até agora.");
 
-        add(new JScrollPane(areaTexto), BorderLayout.CENTER);
+        JScrollPane scroll = new JScrollPane(areaTexto);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        add(scroll, BorderLayout.CENTER);
     }
 
     public void atualizar(List<Alerta> alertas, List<Recomendacao> recomendacoes) {
