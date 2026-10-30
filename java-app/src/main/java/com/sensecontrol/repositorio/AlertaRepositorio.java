@@ -1,0 +1,60 @@
+package com.sensecontrol.repositorio;
+
+import com.mongodb.client.FindIterable;
+import com.mongodb.client.MongoCollection;
+import com.mongodb.client.model.Sorts;
+import com.sensecontrol.conexao.ConexaoMongoDB;
+import com.sensecontrol.modelo.Alerta;
+import org.bson.Document;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+
+import static com.mongodb.client.model.Filters.and;
+import static com.mongodb.client.model.Filters.eq;
+import static com.mongodb.client.model.Filters.gte;
+
+/** Acesso à coleção "alertas" (Etapa 5). */
+public final class AlertaRepositorio {
+
+    private static final String NOME_COLECAO = "alertas";
+    private static final ZoneId FUSO_HORARIO = ZoneId.of("America/Sao_Paulo");
+
+    private MongoCollection<Document> colecao() {
+        return ConexaoMongoDB.obterBanco().getCollection(NOME_COLECAO);
+    }
+
+    public Alerta inserir(Alerta alerta) {
+        Document documento = alerta.toDocument();
+        colecao().insertOne(documento);
+        return Alerta.fromDocument(documento);
+    }
+
+    public List<Alerta> listarRecentes(int limite) {
+        FindIterable<Document> resultado = colecao()
+                .find()
+                .sort(Sorts.descending("criadoEm"))
+                .limit(limite);
+
+        List<Alerta> alertas = new ArrayList<>();
+        for (Document documento : resultado) {
+            alertas.add(Alerta.fromDocument(documento));
+        }
+        return alertas;
+    }
+
+    /** Usado pelo detector de desperdício para não gerar o mesmo alerta várias vezes no mesmo dia. */
+    public boolean existeAlertaHoje(int sensorId, String tipo) {
+        Date inicioDeHoje = Date.from(LocalDate.now(FUSO_HORARIO).atStartOfDay(FUSO_HORARIO).toInstant());
+
+        Document encontrado = colecao().find(and(
+                eq("sensorId", sensorId),
+                eq("tipo", tipo),
+                gte("criadoEm", inicioDeHoje))).first();
+
+        return encontrado != null;
+    }
+}

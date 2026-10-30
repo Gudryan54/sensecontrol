@@ -1,0 +1,199 @@
+package com.sensecontrol.ui;
+
+import com.sensecontrol.conexao.ConexaoMongoDB;
+import com.sensecontrol.modelo.Alerta;
+import com.sensecontrol.modelo.ConsumoDiario;
+import com.sensecontrol.modelo.Leitura;
+import com.sensecontrol.modelo.Recomendacao;
+import com.sensecontrol.modelo.Sensor;
+import com.sensecontrol.repositorio.AlertaRepositorio;
+import com.sensecontrol.repositorio.ConsumoDiarioRepositorio;
+import com.sensecontrol.repositorio.LeituraRepositorio;
+import com.sensecontrol.repositorio.RecomendacaoRepositorio;
+import com.sensecontrol.simulador.SimuladorSensores;
+
+import javax.swing.*;
+import java.awt.*;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Janela principal da aplicação (Etapas 1-6 integradas): mostra o status da
+ * conexão, os tiles e o histórico de consumo de água/energia, os alertas e
+ * recomendações gerados, e os controles do simulador de sensores.
+ *
+ * Mesma ideia do dashboard React antigo (consumo atual + histórico,
+ * atualizando por polling) - só que a atualização periódica aqui é feita
+ * por um javax.swing.Timer chamando o banco numa thread de fundo
+ * (SwingWorker), em vez de fetch() no navegador.
+ */
+public class TelaPrincipal extends JFrame {
+
+    private static final int INTERVALO_ATUALIZACAO_MS = 5000;
+    private static final int DIAS_HISTORICO = 7;
+    /** Mesmo fuso assumido em ConsumoDiarioRepositorio - evita um dia "hoje" diferente entre os dois. */
+    private static final ZoneId FUSO_HORARIO = ZoneId.of("America/Sao_Paulo");
+
+    private static final Color COR_AGUA = new Color(0x2F, 0x8F, 0xD6);
+    private static final Color COR_ENERGIA = new Color(0xE8, 0xA3, 0x3D);
+
+    private final LeituraRepositorio leituraRepositorio = new LeituraRepositorio();
+    private final ConsumoDiarioRepositorio consumoDiarioRepositorio = new ConsumoDiarioRepositorio();
+    private final AlertaRepositorio alertaRepositorio = new AlertaRepositorio();
+    private final RecomendacaoRepositorio recomendacaoRepositorio = new RecomendacaoRepositorio();
+    private final SimuladorSensores simuladorSensores = new SimuladorSensores();
+
+    private final JLabel statusLabel = new JLabel("Conectando ao MongoDB...");
+    private final ConsumoTilePanel tileAgua = new ConsumoTilePanel(Sensor.AGUA, COR_AGUA);
+    private final ConsumoTilePanel tileEnergia = new ConsumoTilePanel(Sensor.ENERGIA, COR_ENERGIA);
+    private final HistoricoPanel chartAgua = new HistoricoPanel(COR_AGUA);
+    private final HistoricoPanel chartEnergia = new HistoricoPanel(COR_ENERGIA);
+    private final PainelAlertas painelAlertas = new PainelAlertas();
+
+    private final JButton botaoSimulador = new JButton("Iniciar simulação");
+    private final JCheckBox checkboxAnomalia = new JCheckBox("Simular vazamento de água");
+
+    private final Timer timerAtualizacao = new Timer(INTERVALO_ATUALIZACAO_MS, e -> atualizarDadosEmBackground());
+
+    public TelaPrincipal() {
+        super("SenseControl - Java");
+        montarLayout();
+        testarConexaoInicial();
+
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                simuladorSensores.parar();
+                timerAtualizacao.stop();
+            }
+        });
+    }
+
+    private void montarLayout() {
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setSize(900, 620);
+        setLocationRelativeTo(null);
+        setLayout(new BorderLayout(10, 10));
+
+        JPanel topo = new JPanel(new BorderLayout());
+        topo.setBorder(BorderFactory.createEmptyBorder(8, 12, 0, 12));
+        JLabel titulo = new JLabel("SenseControl");
+        titulo.setFont(titulo.getFont().deriveFont(Font.BOLD, 20f));
+        topo.add(titulo, BorderLayout.WEST);
+        topo.add(statusLabel, BorderLayout.EAST);
+        add(topo, BorderLayout.NORTH);
+
+        JPanel grade = new JPanel(new GridLayout(2, 2, 12, 12));
+        grade.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 0));
+        grade.add(tileAgua);
+        grade.add(tileEnergia);
+        grade.add(envolverComTitulo(chartAgua, "Histórico diário - água"));
+        grade.add(envolverComTitulo(chartEnergia, "Histórico diário - energia"));
+        add(grade, BorderLayout.CENTER);
+
+        add(painelAlertas, BorderLayout.EAST);
+
+        JPanel controles = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 8));
+        controles.setBorder(BorderFactory.createEmptyBorder(0, 12, 8, 12));
+        botaoSimulador.addActionListener(e -> alternarSimulador());
+        checkboxAnomalia.addActionListener(e -> simuladorSensores.alternarModoAnomalia(checkboxAnomalia.isSelected()));
+        controles.add(botaoSimulador);
+        controles.add(checkboxAnomalia);
+        add(controles, BorderLayout.SOUTH);
+    }
+
+    private JPanel envolverComTitulo(JComponent componente, String titulo) {
+        JPanel painel = new JPanel(new BorderLayout());
+        painel.setBorder(BorderFactory.createTitledBorder(titulo));
+        painel.add(componente, BorderLayout.CENTER);
+        return painel;
+    }
+
+    private void alternarSimulador() {
+        if (simuladorSensores.estaRodando()) {
+            simuladorSensores.parar();
+            botaoSimulador.setText("Iniciar simulação");
+        } else {
+            simuladorSensores.iniciar();
+            botaoSimulador.setText("Parar simulação");
+        }
+    }
+
+    private void testarConexaoInicial() {
+        new SwingWorker<String, Void>() {
+            @Override
+            protected String doInBackground() {
+                return ConexaoMongoDB.testarConexao();
+            }
+
+            @Override
+            protected void done() {
+                String erro;
+                try {
+                    erro = get();
+                } catch (Exception e) {
+                    erro = e.getMessage();
+                }
+
+                if (erro == null) {
+                    statusLabel.setText("Conectado ao MongoDB");
+                    statusLabel.setForeground(new Color(0x1E7A34));
+                    timerAtualizacao.start();
+                    atualizarDadosEmBackground();
+                } else {
+                    statusLabel.setText("Falha ao conectar: " + erro);
+                    statusLabel.setForeground(new Color(0xB3261E));
+                }
+            }
+        }.execute();
+    }
+
+    /** Resultado de uma rodada de atualização, calculado fora da EDT. */
+    private record DadosTela(
+            double consumoAguaHoje, Optional<Leitura> ultimaAgua, List<ConsumoDiario> historicoAgua,
+            double consumoEnergiaHoje, Optional<Leitura> ultimaEnergia, List<ConsumoDiario> historicoEnergia,
+            List<Alerta> alertas, List<Recomendacao> recomendacoes) {
+    }
+
+    private void atualizarDadosEmBackground() {
+        new SwingWorker<DadosTela, Void>() {
+            @Override
+            protected DadosTela doInBackground() {
+                LocalDate hoje = LocalDate.now(FUSO_HORARIO);
+                return new DadosTela(
+                        consumoDiarioRepositorio.consumoDoDia(Sensor.AGUA.getId(), hoje),
+                        leituraRepositorio.buscarUltima(Sensor.AGUA.getId()),
+                        consumoDiarioRepositorio.historicoDiario(Sensor.AGUA.getId(), DIAS_HISTORICO),
+                        consumoDiarioRepositorio.consumoDoDia(Sensor.ENERGIA.getId(), hoje),
+                        leituraRepositorio.buscarUltima(Sensor.ENERGIA.getId()),
+                        consumoDiarioRepositorio.historicoDiario(Sensor.ENERGIA.getId(), DIAS_HISTORICO),
+                        alertaRepositorio.listarRecentes(10),
+                        recomendacaoRepositorio.listarRecentes(10));
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    DadosTela dados = get();
+                    tileAgua.atualizar(dados.consumoAguaHoje(), dados.ultimaAgua());
+                    tileEnergia.atualizar(dados.consumoEnergiaHoje(), dados.ultimaEnergia());
+                    chartAgua.atualizar(dados.historicoAgua(), Sensor.AGUA.getUnidadeMedida());
+                    chartEnergia.atualizar(dados.historicoEnergia(), Sensor.ENERGIA.getUnidadeMedida());
+                    painelAlertas.atualizar(dados.alertas(), dados.recomendacoes());
+
+                    statusLabel.setText("Conectado ao MongoDB");
+                    statusLabel.setForeground(new Color(0x1E7A34));
+                } catch (Exception e) {
+                    tileAgua.exibirErro("Erro ao consultar o banco");
+                    tileEnergia.exibirErro("Erro ao consultar o banco");
+                    statusLabel.setText("Erro ao atualizar: " + e.getMessage());
+                    statusLabel.setForeground(new Color(0xB3261E));
+                }
+            }
+        }.execute();
+    }
+}

@@ -1,0 +1,23 @@
+# ============================================================
+# SenseControl (Java) - configuracao do MongoDB (exemplo)
+# ============================================================
+# Copie este arquivo para "config.properties" neste mesmo diretorio
+# (java-app/) e preencha com a connection string do seu cluster.
+# O arquivo "config.properties" real NUNCA deve ser commitado (veja
+# .gitignore) - ele so existe na sua maquina.
+#
+# Alternativa que nao precisa de arquivo nenhum: definir a variavel de
+# ambiente SENSECONTROL_MONGO_URI com o mesmo valor. A aplicacao usa a
+# variavel de ambiente se ela existir, e só olha este arquivo como segunda opcao
+# (ver com.sensecontrol.config.ConfiguracaoMongo).
+#
+# Como obter essa string, usando o MongoDB Atlas (gratuito, sem instalar nada):
+#   1. Criar conta em https://www.mongodb.com/cloud/atlas/register
+#   2. Criar um cluster gratuito (opcao "M0 Free")
+#   3. Em "Database Access", criar um usuario com senha
+#   4. Em "Network Access", liberar o IP da sua maquina (ou 0.0.0.0/0 para
+#      fins academicos, nunca em um sistema real)
+#   5. Em "Connect" -> "Drivers", copiar a connection string (comeca com
+#      mongodb+srv://) e substituir <password> pela senha do passo 3
+
+mongodb.uri=mongodb+srv://usuario:senha@seu-cluster.mongodb.net/?retryWrites=true&w=majority

@@ -25,3 +25,9 @@ Thumbs.db
 
 # ==== Docker ====
 *.pid
+
+# ==== Java (java-app/) ====
+java-app/target/
+java-app/config.properties
+*.class
+java-app/dependency-reduced-pom.xml
