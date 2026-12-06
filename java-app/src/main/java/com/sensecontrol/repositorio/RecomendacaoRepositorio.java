@@ -1,19 +1,19 @@
 package com.sensecontrol.repositorio;
 
-import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoCollection;
-import com.mongodb.client.model.Sorts;
 import com.sensecontrol.conexao.ConexaoMongoDB;
 import com.sensecontrol.modelo.Recomendacao;
 import org.bson.Document;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Date;
-import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 
 import static com.mongodb.client.model.Filters.gte;
+import static com.mongodb.client.model.Filters.in;
 
 /** Acesso à coleção "recomendacoes" (Etapa 6). */
 public final class RecomendacaoRepositorio {
@@ -31,22 +31,30 @@ public final class RecomendacaoRepositorio {
         return Recomendacao.fromDocument(documento);
     }
 
+    /**
+     * Busca, numa única consulta ($in), as recomendações dos alertas informados.
+     *
+     * @return mapa alertaId -> recomendação
+     */
+    public Map<String, Recomendacao> buscarPorAlertas(Collection<String> alertaIds) {
+        Map<String, Recomendacao> porAlerta = new HashMap<>();
+        if (alertaIds.isEmpty()) {
+            return porAlerta;
+        }
+        for (Document documento : colecao().find(in("alertaId", alertaIds))) {
+            Recomendacao recomendacao = Recomendacao.fromDocument(documento);
+            porAlerta.put(recomendacao.getAlertaId(), recomendacao);
+        }
+        return porAlerta;
+    }
+
     /** Apaga as recomendações criadas hoje - usado pelo botão "Limpar dados de hoje". */
     public long excluirCriadasHoje() {
         Date inicioDeHoje = Date.from(LocalDate.now(FUSO_HORARIO).atStartOfDay(FUSO_HORARIO).toInstant());
         return colecao().deleteMany(gte("criadoEm", inicioDeHoje)).getDeletedCount();
     }
 
-    public List<Recomendacao> listarRecentes(int limite) {
-        FindIterable<Document> resultado = colecao()
-                .find()
-                .sort(Sorts.descending("criadoEm"))
-                .limit(limite);
-
-        List<Recomendacao> recomendacoes = new ArrayList<>();
-        for (Document documento : resultado) {
-            recomendacoes.add(Recomendacao.fromDocument(documento));
-        }
-        return recomendacoes;
+    public long excluirTodas() {
+        return colecao().deleteMany(new Document()).getDeletedCount();
     }
 }

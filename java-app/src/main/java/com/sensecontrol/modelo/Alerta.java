@@ -25,6 +25,23 @@ public final class Alerta {
      */
     public static final String TIPO_CONSUMO_AGUA_ACIMA_DO_NORMAL = "consumo_agua_acima_do_normal";
 
+    /** Tipo do alerta de consumo de energia acima do limite diário. */
+    public static final String TIPO_CONSUMO_ENERGIA_ACIMA_DO_NORMAL = "consumo_energia_acima_do_normal";
+
+    /** Tipo de alerta de "consumo acima do limite" correspondente a cada sensor. */
+    public static String tipoPara(Sensor sensor) {
+        return (sensor == Sensor.AGUA) ? TIPO_CONSUMO_AGUA_ACIMA_DO_NORMAL : TIPO_CONSUMO_ENERGIA_ACIMA_DO_NORMAL;
+    }
+
+    /** Título curto, legível, para exibir na interface. */
+    public String getTitulo() {
+        return switch (tipo) {
+            case TIPO_CONSUMO_AGUA_ACIMA_DO_NORMAL -> "Consumo de água acima do limite";
+            case TIPO_CONSUMO_ENERGIA_ACIMA_DO_NORMAL -> "Consumo de energia acima do limite";
+            default -> "Padrão de consumo fora do esperado";
+        };
+    }
+
     private final String id;
     private final int sensorId;
     private final String tipo;

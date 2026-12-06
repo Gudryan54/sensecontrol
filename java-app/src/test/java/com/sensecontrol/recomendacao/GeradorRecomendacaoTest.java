@@ -24,6 +24,13 @@ class GeradorRecomendacaoTest {
     }
 
     @Test
+    void alertaDeConsumoDeEnergiaGeraRecomendacaoDeAparelhos() {
+        Alerta alerta = Alerta.novo(2, Alerta.TIPO_CONSUMO_ENERGIA_ACIMA_DO_NORMAL, "teste", Alerta.NIVEL_ALTO);
+
+        assertEquals("Verifique aparelhos ligados", GeradorRecomendacao.paraAlerta(alerta).getTitulo());
+    }
+
+    @Test
     void tipoDesconhecidoGeraRecomendacaoGenerica() {
         Alerta alerta = Alerta.novo(1, "tipo_qualquer", "teste", Alerta.NIVEL_BAIXO);
 

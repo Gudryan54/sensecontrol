@@ -2,7 +2,7 @@
 
 Documenta o modelo de dados da reescrita em Java/Swing/MongoDB (ver `docs/upx3-facens` e a exigência da disciplina). Mantém o mesmo propósito de cada entidade já descrito em `docs/BANCO_DE_DADOS.md` (modelo relacional da implementação anterior), traduzido para coleções de documentos - **sem chaves estrangeiras formais**, que é a diferença estrutural central entre os dois modelos.
 
-**Estado atual:** `leituras`, `alertas` e `recomendacoes` estão implementadas (Etapas 1, 5 e 6 do `docs/ROADMAP_JAVA.md`). `usuarios`, `dispositivos` e `sensores` continuam só no desenho planejado abaixo - os dois sensores usados nesta entrega (água/energia) são fixos no código (`com.sensecontrol.modelo.Sensor`), não cadastrados dinamicamente. `consumo_diario` não existe como coleção própria: o consumo diário é calculado por agregação sobre `leituras` sob demanda (ver `com.sensecontrol.repositorio.ConsumoDiarioRepositorio` e a nota em `com.sensecontrol.modelo.ConsumoDiario`), simplificação adotada no lugar do UPSERT incremental descrito originalmente.
+**Estado atual:** `leituras`, `alertas`, `recomendacoes` e `configuracoes` estão implementadas (Etapas 1, 5 e 6 do `docs/ROADMAP_JAVA.md`). `usuarios`, `dispositivos` e `sensores` continuam só no desenho planejado abaixo - os dois sensores usados nesta entrega (água/energia) são fixos no código (`com.sensecontrol.modelo.Sensor`), não cadastrados dinamicamente. `consumo_diario` não existe como coleção própria: o consumo diário é calculado por agregação sobre `leituras` sob demanda (ver `com.sensecontrol.repositorio.ConsumoDiarioRepositorio` e a nota em `com.sensecontrol.modelo.ConsumoDiario`), simplificação adotada no lugar do UPSERT incremental descrito originalmente.
 
 ## Coleção `leituras` (implementada)
 
@@ -28,12 +28,14 @@ Documenta o modelo de dados da reescrita em Java/Swing/MongoDB (ver `docs/upx3-f
   "_id": ObjectId("..."),
   "sensorId": 1,
   "tipo": "consumo_agua_acima_do_normal",
-  "descricao": "Consumo de água hoje (52.3 litros) está acima do limite esperado (40 litros) - possível vazamento.",
+  "descricao": "Consumo de água hoje (52,3 litros) está acima do limite diário de 40 litros - possível vazamento.",
   "nivelSeveridade": "alto",
   "lido": false,
   "criadoEm": ISODate("2026-10-30T18:00:00Z")
 }
 ```
+
+`tipo` pode ser `consumo_agua_acima_do_normal` (possível vazamento) ou `consumo_energia_acima_do_normal` (aparelho ligado sem necessidade). O campo `lido` é alterado pelo botão "Marcar como lido" com `updateOne` + `$set` (só esse campo muda; o resto do documento não é regravado).
 
 Sem `usuarioId` nesta entrega - como não existe coleção `usuarios` nem tela de login, o alerta é só por sensor. `nivelSeveridade` é validado na aplicação (`Alerta.NIVEL_BAIXO/MEDIO/ALTO`), não no banco (MongoDB não tem `CHECK` nativo).
 
@@ -51,6 +53,34 @@ Sem `usuarioId` nesta entrega - como não existe coleção `usuarios` nem tela d
 
 Vinculada ao alerta que a gerou (`alertaId`), não a um usuário - mesma razão do item acima. `GeradorRecomendacao` decide o texto por `tipo` de alerta, de forma fixa e explicável (sem Machine Learning, fora do escopo do MVP).
 
+## Coleção `configuracoes` (implementada)
+
+```json
+{
+  "_id": "sistema",
+  "limiteAguaLitrosDia": 40.0,
+  "limiteEnergiaWhDia": 500.0,
+  "tarifaAguaReaisM3": 12.0,
+  "tarifaEnergiaReaisKwh": 0.90,
+  "atualizadoEm": ISODate("2026-12-06T18:00:00Z")
+}
+```
+
+Um único documento com `_id` fixo (`"sistema"`) - padrão comum de "documento de configuração" em bancos de documentos. É gravado com `replaceOne(..., upsert: true)`: cria se não existir, substitui se existir, sem "INSERT ou UPDATE" separados. Campos ausentes (ex.: um documento de uma versão antiga) caem no valor padrão ao ler (`Configuracao.fromDocument`), então adicionar um campo novo não exige migração - diferente de um `ALTER TABLE` no modelo relacional.
+
+## Operações do MongoDB usadas pela aplicação
+
+| Operação | Onde | Para quê |
+|---|---|---|
+| `insertMany` | `LeituraRepositorio.inserirVarias` | Simulador grava água + energia numa única ida ao banco; gerador de histórico grava ~288 leituras de uma vez |
+| `aggregate` (`$match` + `$group` + `$dateToString` + `$sum`) | `ConsumoDiarioRepositorio.historicoPorSensor` | Consumo por sensor e por dia (fuso de Brasília) em **uma** consulta |
+| `find` + `sort` + `limit` | `LeituraRepositorio.listarRecentes`, `AlertaRepositorio.listar` | Gráfico em tempo real, tabela de leituras, lista de alertas |
+| `find` com `$in` | `RecomendacaoRepositorio.buscarPorAlertas` | Recomendações de vários alertas numa consulta só |
+| `countDocuments` | `AlertaRepositorio.contarNaoLidos` | Contador de alertas no menu e no card |
+| `updateOne` / `updateMany` + `$set` | `AlertaRepositorio.marcarComoLido` / `marcarTodosComoLidos` | Marcar alertas como lidos |
+| `replaceOne` com upsert | `ConfiguracaoRepositorio.salvar` | Salvar limites e tarifas |
+| `deleteMany` | repositórios (`excluirDoDia`, `excluirTodas`...) | "Limpar dados de hoje" e "Apagar todos os dados" |
+
 ## Coleções planejadas (ainda não implementadas)
 
 | Coleção | Campos principais | Diferença em relação à tabela SQL equivalente |
@@ -67,4 +97,4 @@ Seria possível, e é um padrão comum em MongoDB, embutir `sensores` dentro de 
 
 ## Consistência: por que não existe mais uma coleção `consumo_diario` separada
 
-O desenho original (e o PostgreSQL da stack anterior) mantinha um total diário pré-calculado, atualizado a cada leitura na mesma transação. Essa entrega simplificou isso: `ConsumoDiarioRepositorio.consumoDoDia()` soma `leituras` por agregação (`$match` + `$group`/`$sum`) a cada consulta, em vez de manter um total incremental. Isso elimina de vez o problema de inconsistência entre `leituras` e um total separado (não existe segunda escrita para falhar) - o custo é uma consulta de agregação a mais a cada atualização da tela, imperceptível no volume de uma demonstração acadêmica. Se o volume de leituras crescesse muito (produção real, não é o caso aqui), valeria voltar ao total incremental para não recalcular a soma inteira do dia a cada consulta.
+O desenho original (e o PostgreSQL da stack anterior) mantinha um total diário pré-calculado, atualizado a cada leitura na mesma transação. Essa entrega simplificou isso: `ConsumoDiarioRepositorio.historicoPorSensor()` soma `leituras` por agregação (`$match` + `$group`/`$sum`, agrupando por sensor e por dia com `$dateToString` no fuso de Brasília) a cada consulta, em vez de manter um total incremental. Isso elimina de vez o problema de inconsistência entre `leituras` e um total separado (não existe segunda escrita para falhar) - o custo é uma consulta de agregação a mais a cada atualização da tela, imperceptível no volume de uma demonstração acadêmica. Se o volume de leituras crescesse muito (produção real, não é o caso aqui), valeria voltar ao total incremental para não recalcular a soma inteira do dia a cada consulta.

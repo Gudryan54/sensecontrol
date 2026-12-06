@@ -6,26 +6,40 @@ import com.mongodb.client.model.Accumulators;
 import com.mongodb.client.model.Aggregates;
 import com.sensecontrol.conexao.ConexaoMongoDB;
 import com.sensecontrol.modelo.ConsumoDiario;
+import com.sensecontrol.modelo.Sensor;
 import org.bson.Document;
-import org.bson.conversions.Bson;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
-import static com.mongodb.client.model.Filters.and;
-import static com.mongodb.client.model.Filters.eq;
 import static com.mongodb.client.model.Filters.gte;
-import static com.mongodb.client.model.Filters.lt;
 
 /**
  * Consumo diário calculado por agregação sobre a coleção "leituras" (ver a
- * justificativa dessa simplificação em ConsumoDiario). Mesmo fuso assumido
- * na documentação original (America/Sao_Paulo) - evita ambiguidade sobre o
- * que significa "o dia de hoje".
+ * justificativa dessa simplificação em ConsumoDiario).
+ *
+ * Todo o histórico (todos os sensores, todos os dias) sai de UMA única
+ * consulta de agregação - o próprio MongoDB agrupa por sensor e por dia:
+ *
+ * <pre>
+ * db.leituras.aggregate([
+ *   { $match: { timestamp: { $gte: inicioDoPeriodo } } },
+ *   { $group: {
+ *       _id: { sensorId: "$sensorId",
+ *              dia: { $dateToString: { format: "%Y-%m-%d", date: "$timestamp",
+ *                                      timezone: "America/Sao_Paulo" } } },
+ *       total: { $sum: "$valor" } } }
+ * ])
+ * </pre>
+ *
+ * Antes eram 7 consultas por sensor (uma por dia) a cada atualização da tela.
+ * O fuso é passado ao $dateToString para que "o dia" seja o dia de Brasília,
+ * e não o dia em UTC (que vira às 21h no horário local).
  */
 public final class ConsumoDiarioRepositorio {
 
@@ -36,37 +50,52 @@ public final class ConsumoDiarioRepositorio {
         return ConexaoMongoDB.obterBanco().getCollection(NOME_COLECAO);
     }
 
-    /** Soma o campo "valor" das leituras de um sensor dentro do dia informado. */
-    public double consumoDoDia(int sensorId, LocalDate dia) {
-        Bson filtro = filtroDoDia(sensorId, dia);
+    /**
+     * Histórico dos últimos {@code dias} dias (incluindo hoje) para cada sensor,
+     * do mais antigo para o mais recente. Dias sem leitura aparecem com total 0.
+     *
+     * @return mapa sensorId -> lista com exatamente {@code dias} elementos
+     */
+    public Map<Integer, List<ConsumoDiario>> historicoPorSensor(int dias) {
+        LocalDate hoje = LocalDate.now(FUSO_HORARIO);
+        LocalDate inicio = hoje.minusDays(dias - 1L);
+        Date inicioDoPeriodo = Date.from(inicio.atStartOfDay(FUSO_HORARIO).toInstant());
+
+        Document chaveDoGrupo = new Document("sensorId", "$sensorId")
+                .append("dia", new Document("$dateToString", new Document("format", "%Y-%m-%d")
+                        .append("date", "$timestamp")
+                        .append("timezone", FUSO_HORARIO.getId())));
 
         AggregateIterable<Document> resultado = colecao().aggregate(List.of(
-                Aggregates.match(filtro),
-                Aggregates.group(null, Accumulators.sum("total", "$valor"))));
+                Aggregates.match(gte("timestamp", inicioDoPeriodo)),
+                Aggregates.group(chaveDoGrupo, Accumulators.sum("total", "$valor"))));
 
-        Document documento = resultado.first();
-        return (documento == null) ? 0.0 : documento.getDouble("total");
-    }
+        Map<Integer, Map<LocalDate, Double>> somas = new HashMap<>();
+        for (Document documento : resultado) {
+            Document chave = documento.get("_id", Document.class);
+            Integer sensorId = chave.getInteger("sensorId");
+            LocalDate dia = LocalDate.parse(chave.getString("dia"));
+            double total = ((Number) documento.get("total")).doubleValue();
+            somas.computeIfAbsent(sensorId, id -> new HashMap<>()).put(dia, total);
+        }
 
-    /** Histórico dos últimos `dias` dias (incluindo hoje), do mais antigo para o mais recente. */
-    public List<ConsumoDiario> historicoDiario(int sensorId, int dias) {
-        List<ConsumoDiario> historico = new ArrayList<>();
-        LocalDate hoje = LocalDate.now(FUSO_HORARIO);
-
-        for (int i = dias - 1; i >= 0; i--) {
-            LocalDate dia = hoje.minusDays(i);
-            historico.add(new ConsumoDiario(dia, consumoDoDia(sensorId, dia)));
+        Map<Integer, List<ConsumoDiario>> historico = new HashMap<>();
+        for (Sensor sensor : Sensor.values()) {
+            Map<LocalDate, Double> somasDoSensor = somas.getOrDefault(sensor.getId(), Map.of());
+            List<ConsumoDiario> dosDias = new ArrayList<>(dias);
+            for (int i = 0; i < dias; i++) {
+                LocalDate dia = inicio.plusDays(i);
+                dosDias.add(new ConsumoDiario(dia, somasDoSensor.getOrDefault(dia, 0.0)));
+            }
+            historico.put(sensor.getId(), dosDias);
         }
         return historico;
     }
 
-    private Bson filtroDoDia(int sensorId, LocalDate dia) {
-        ZonedDateTime inicioDia = dia.atStartOfDay(FUSO_HORARIO);
-        ZonedDateTime inicioDiaSeguinte = inicioDia.plusDays(1);
-
-        return and(
-                eq("sensorId", sensorId),
-                gte("timestamp", Date.from(inicioDia.toInstant())),
-                lt("timestamp", Date.from(inicioDiaSeguinte.toInstant())));
+    /** Consumo de hoje de cada sensor (mesma agregação, só com o dia atual). */
+    public Map<Integer, Double> consumoDeHojePorSensor() {
+        Map<Integer, Double> consumo = new HashMap<>();
+        historicoPorSensor(1).forEach((sensorId, dias) -> consumo.put(sensorId, dias.get(0).total()));
+        return consumo;
     }
 }

@@ -1,5 +1,6 @@
 package com.sensecontrol.regras;
 
+import com.sensecontrol.config.ConfiguracaoSistema;
 import com.sensecontrol.modelo.Alerta;
 import com.sensecontrol.modelo.Recomendacao;
 import com.sensecontrol.modelo.Sensor;
@@ -7,22 +8,21 @@ import com.sensecontrol.recomendacao.GeradorRecomendacao;
 import com.sensecontrol.repositorio.AlertaRepositorio;
 import com.sensecontrol.repositorio.RecomendacaoRepositorio;
 
+import java.util.Locale;
+
 /**
- * Regra de detecção de desperdício (Etapa 5): consumo de água constante e
- * acima do limite esperado no dia, equivalente à regra "possível vazamento"
- * já descrita na documentação técnica original (seção 11) e reaproveitada
- * do simulador da stack anterior.
+ * Regra de detecção de desperdício (Etapa 5): se o consumo do dia de um
+ * sensor passa do limite diário configurado, gera um alerta e a
+ * recomendação correspondente (Etapa 6).
  *
- * Só água tem essa regra nesta entrega - energia não tem um padrão de
- * "vazamento" equivalente, e a documentação original já tratava isso como
- * o caso mais importante para o MVP.
+ * Regra simples e explicável de propósito - sem Machine Learning, que fica
+ * fora do escopo do MVP (ver docs/ROADMAP.md). Vale para água (possível
+ * vazamento) e para energia (aparelho ligado sem necessidade). Os limites
+ * vêm da tela de Configurações (salvos no MongoDB).
  */
 public final class DetectorDesperdicio {
 
-    /** Limite diário de água, em litros, acima do qual o consumo é considerado suspeito. */
-    public static final double LIMITE_AGUA_LITROS_POR_DIA = 40.0;
-
-    private static final String TIPO_ALERTA_AGUA = Alerta.TIPO_CONSUMO_AGUA_ACIMA_DO_NORMAL;
+    private static final Locale PT_BR = Locale.of("pt", "BR");
 
     private final AlertaRepositorio alertaRepositorio;
     private final RecomendacaoRepositorio recomendacaoRepositorio;
@@ -37,28 +37,40 @@ public final class DetectorDesperdicio {
     }
 
     /** Lógica pura da regra, sem tocar no banco - o que o teste automatizado cobre isoladamente. */
-    public static boolean indicaDesperdicio(double consumoDoDiaLitros) {
-        return consumoDoDiaLitros > LIMITE_AGUA_LITROS_POR_DIA;
+    public static boolean indicaDesperdicio(double consumoDoDia, double limiteDiario) {
+        return consumoDoDia > limiteDiario;
+    }
+
+    /** Texto do alerta, também sem banco (testável). */
+    public static String descricaoPara(Sensor sensor, double consumoDoDia, double limiteDiario) {
+        if (sensor == Sensor.AGUA) {
+            return String.format(PT_BR,
+                    "Consumo de água hoje (%.1f litros) está acima do limite diário de %.0f litros - possível vazamento.",
+                    consumoDoDia, limiteDiario);
+        }
+        return String.format(PT_BR,
+                "Consumo de energia hoje (%.0f Wh) está acima do limite diário de %.0f Wh - possível aparelho ligado sem necessidade.",
+                consumoDoDia, limiteDiario);
     }
 
     /**
-     * Avalia o consumo de água do dia e, se indicar desperdício e ainda não
-     * houver um alerta desse tipo criado hoje, gera o alerta e a
+     * Avalia o consumo do dia de um sensor e, se indicar desperdício e ainda
+     * não houver um alerta desse tipo criado hoje, gera o alerta e a
      * recomendação correspondente.
      */
-    public void avaliarConsumoDeAgua(double consumoDoDiaLitros) {
-        if (!indicaDesperdicio(consumoDoDiaLitros)) {
-            return;
-        }
-        if (alertaRepositorio.existeAlertaHoje(Sensor.AGUA.getId(), TIPO_ALERTA_AGUA)) {
+    public void avaliar(Sensor sensor, double consumoDoDia) {
+        double limite = ConfiguracaoSistema.atual().limitePara(sensor);
+        if (!indicaDesperdicio(consumoDoDia, limite)) {
             return;
         }
 
-        String descricao = "Consumo de água hoje (%.1f litros) está acima do limite esperado (%.0f litros) - possível vazamento."
-                .formatted(consumoDoDiaLitros, LIMITE_AGUA_LITROS_POR_DIA);
+        String tipo = Alerta.tipoPara(sensor);
+        if (alertaRepositorio.existeAlertaHoje(sensor.getId(), tipo)) {
+            return;
+        }
 
-        Alerta alerta = alertaRepositorio.inserir(
-                Alerta.novo(Sensor.AGUA.getId(), TIPO_ALERTA_AGUA, descricao, Alerta.NIVEL_ALTO));
+        Alerta alerta = alertaRepositorio.inserir(Alerta.novo(
+                sensor.getId(), tipo, descricaoPara(sensor, consumoDoDia, limite), Alerta.NIVEL_ALTO));
 
         Recomendacao recomendacao = GeradorRecomendacao.paraAlerta(alerta);
         recomendacaoRepositorio.inserir(recomendacao);

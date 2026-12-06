@@ -57,6 +57,7 @@ sensecontrol/
 - [ ] Etapa 7 - Autenticação (não implementada - ver `java-app/README.md`).
 - [~] Etapa 8 - Testes automatizados (lógica pura cobrida; testes de integração com banco real ainda não).
 - [x] Etapa 9 - Empacotamento final (jar executável único).
+- [x] Etapa 10 - Interface completa: menu lateral com Painel, Leituras (tabela + CSV), Alertas e Configurações; tema claro/escuro; alertas também de energia; custo estimado em R$; configurações salvas no MongoDB.
 
 Fluxo demonstrável de ponta a ponta nesta entrega: simulador gera leituras → MongoDB grava → tela mostra consumo/histórico → modo de vazamento gera alerta + recomendação. Roteiro de demonstração completo em `java-app/README.md`.
 

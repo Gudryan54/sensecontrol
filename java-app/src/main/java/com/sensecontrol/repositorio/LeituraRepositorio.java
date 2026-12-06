@@ -7,6 +7,7 @@ import com.mongodb.client.model.Sorts;
 import com.sensecontrol.conexao.ConexaoMongoDB;
 import com.sensecontrol.modelo.Leitura;
 import org.bson.Document;
+import org.bson.conversions.Bson;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -38,10 +39,35 @@ public final class LeituraRepositorio {
         return Leitura.fromDocument(documento);
     }
 
+    /**
+     * Insere várias leituras numa única ida ao banco (insertMany) - usado pelo
+     * simulador (água + energia a cada ciclo) e pelo gerador de histórico de demonstração.
+     */
+    public void inserirVarias(List<Leitura> leituras) {
+        if (leituras.isEmpty()) {
+            return;
+        }
+        List<Document> documentos = new ArrayList<>(leituras.size());
+        for (Leitura leitura : leituras) {
+            documentos.add(leitura.toDocument());
+        }
+        colecao().insertMany(documentos);
+    }
+
     /** Lista as leituras de um sensor, mais recentes primeiro. */
     public List<Leitura> listarPorSensor(int sensorId, int limite) {
+        return listarRecentes(sensorId, limite);
+    }
+
+    /**
+     * Lista as leituras mais recentes primeiro.
+     *
+     * @param sensorId id do sensor, ou null para todos os sensores
+     */
+    public List<Leitura> listarRecentes(Integer sensorId, int limite) {
+        Bson filtro = (sensorId == null) ? new Document() : Filters.eq("sensorId", sensorId);
         FindIterable<Document> resultado = colecao()
-                .find(Filters.eq("sensorId", sensorId))
+                .find(filtro)
                 .sort(Sorts.descending("timestamp"))
                 .limit(limite);
 
@@ -52,15 +78,10 @@ public final class LeituraRepositorio {
         return leituras;
     }
 
-    /** Busca a leitura mais recente de um sensor, usada pelos tiles de consumo da Etapa 3. */
+    /** Busca a leitura mais recente de um sensor. */
     public Optional<Leitura> buscarUltima(int sensorId) {
-        Document documento = colecao()
-                .find(Filters.eq("sensorId", sensorId))
-                .sort(Sorts.descending("timestamp"))
-                .limit(1)
-                .first();
-
-        return (documento == null) ? Optional.empty() : Optional.of(Leitura.fromDocument(documento));
+        List<Leitura> ultima = listarRecentes(sensorId, 1);
+        return ultima.isEmpty() ? Optional.empty() : Optional.of(ultima.get(0));
     }
 
     /**
@@ -70,14 +91,24 @@ public final class LeituraRepositorio {
      * @return quantidade de documentos apagados
      */
     public long excluirDoDia(LocalDate dia) {
-        Date inicio = Date.from(dia.atStartOfDay(FUSO_HORARIO).toInstant());
-        Date fim = Date.from(dia.plusDays(1).atStartOfDay(FUSO_HORARIO).toInstant());
-        return colecao().deleteMany(Filters.and(
-                Filters.gte("timestamp", inicio),
-                Filters.lt("timestamp", fim))).getDeletedCount();
+        return excluirDoPeriodo(dia, dia.plusDays(1));
     }
 
-    /** Conta quantas leituras existem no total - usado so para o teste de conexao da Etapa 1. */
+    /** Apaga as leituras com data entre inicio (inclusive) e fim (exclusive). */
+    public long excluirDoPeriodo(LocalDate inicio, LocalDate fimExclusivo) {
+        Date de = Date.from(inicio.atStartOfDay(FUSO_HORARIO).toInstant());
+        Date ate = Date.from(fimExclusivo.atStartOfDay(FUSO_HORARIO).toInstant());
+        return colecao().deleteMany(Filters.and(
+                Filters.gte("timestamp", de),
+                Filters.lt("timestamp", ate))).getDeletedCount();
+    }
+
+    /** Apaga todas as leituras - usado em "Apagar todos os dados" na tela de Configurações. */
+    public long excluirTodas() {
+        return colecao().deleteMany(new Document()).getDeletedCount();
+    }
+
+    /** Conta quantas leituras existem no total. */
     public long contarTodas() {
         return colecao().countDocuments();
     }

@@ -3,9 +3,12 @@ package com.sensecontrol.repositorio;
 import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.model.Sorts;
+import com.mongodb.client.model.Updates;
 import com.sensecontrol.conexao.ConexaoMongoDB;
 import com.sensecontrol.modelo.Alerta;
 import org.bson.Document;
+import org.bson.conversions.Bson;
+import org.bson.types.ObjectId;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -33,9 +36,11 @@ public final class AlertaRepositorio {
         return Alerta.fromDocument(documento);
     }
 
-    public List<Alerta> listarRecentes(int limite) {
+    /** Alertas mais recentes primeiro; opcionalmente só os ainda não lidos. */
+    public List<Alerta> listar(boolean somenteNaoLidos, int limite) {
+        Bson filtro = somenteNaoLidos ? eq("lido", false) : new Document();
         FindIterable<Document> resultado = colecao()
-                .find()
+                .find(filtro)
                 .sort(Sorts.descending("criadoEm"))
                 .limit(limite);
 
@@ -44,6 +49,34 @@ public final class AlertaRepositorio {
             alertas.add(Alerta.fromDocument(documento));
         }
         return alertas;
+    }
+
+    public List<Alerta> listarRecentes(int limite) {
+        return listar(false, limite);
+    }
+
+    public long contarNaoLidos() {
+        return colecao().countDocuments(eq("lido", false));
+    }
+
+    /** Atualiza só o campo "lido" do documento ($set), sem regravar o alerta inteiro. */
+    public void marcarComoLido(String id) {
+        colecao().updateOne(eq("_id", new ObjectId(id)), Updates.set("lido", true));
+    }
+
+    /** @return quantidade de alertas que foram alterados */
+    public long marcarTodosComoLidos() {
+        return colecao().updateMany(eq("lido", false), Updates.set("lido", true)).getModifiedCount();
+    }
+
+    /** Usado pelo detector de desperdício para não gerar o mesmo alerta várias vezes no mesmo dia. */
+    public boolean existeAlertaHoje(int sensorId, String tipo) {
+        Document encontrado = colecao().find(and(
+                eq("sensorId", sensorId),
+                eq("tipo", tipo),
+                gte("criadoEm", inicioDeHoje()))).first();
+
+        return encontrado != null;
     }
 
     /**
@@ -57,17 +90,11 @@ public final class AlertaRepositorio {
         return colecao().deleteMany(gte("criadoEm", inicioDeHoje())).getDeletedCount();
     }
 
-    private static Date inicioDeHoje() {
-        return Date.from(LocalDate.now(FUSO_HORARIO).atStartOfDay(FUSO_HORARIO).toInstant());
+    public long excluirTodos() {
+        return colecao().deleteMany(new Document()).getDeletedCount();
     }
 
-    /** Usado pelo detector de desperdício para não gerar o mesmo alerta várias vezes no mesmo dia. */
-    public boolean existeAlertaHoje(int sensorId, String tipo) {
-        Document encontrado = colecao().find(and(
-                eq("sensorId", sensorId),
-                eq("tipo", tipo),
-                gte("criadoEm", inicioDeHoje()))).first();
-
-        return encontrado != null;
+    private static Date inicioDeHoje() {
+        return Date.from(LocalDate.now(FUSO_HORARIO).atStartOfDay(FUSO_HORARIO).toInstant());
     }
 }
