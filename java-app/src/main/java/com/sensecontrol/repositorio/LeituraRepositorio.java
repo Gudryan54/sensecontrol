@@ -8,7 +8,10 @@ import com.sensecontrol.conexao.ConexaoMongoDB;
 import com.sensecontrol.modelo.Leitura;
 import org.bson.Document;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 
@@ -22,6 +25,7 @@ import java.util.Optional;
 public final class LeituraRepositorio {
 
     private static final String NOME_COLECAO = "leituras";
+    private static final ZoneId FUSO_HORARIO = ZoneId.of("America/Sao_Paulo");
 
     private MongoCollection<Document> colecao() {
         return ConexaoMongoDB.obterBanco().getCollection(NOME_COLECAO);
@@ -57,6 +61,20 @@ public final class LeituraRepositorio {
                 .first();
 
         return (documento == null) ? Optional.empty() : Optional.of(Leitura.fromDocument(documento));
+    }
+
+    /**
+     * Apaga as leituras do dia informado - usado pelo botão "Limpar dados de hoje",
+     * para recomeçar a demonstração do zero (o consumo do dia volta a 0).
+     *
+     * @return quantidade de documentos apagados
+     */
+    public long excluirDoDia(LocalDate dia) {
+        Date inicio = Date.from(dia.atStartOfDay(FUSO_HORARIO).toInstant());
+        Date fim = Date.from(dia.plusDays(1).atStartOfDay(FUSO_HORARIO).toInstant());
+        return colecao().deleteMany(Filters.and(
+                Filters.gte("timestamp", inicio),
+                Filters.lt("timestamp", fim))).getDeletedCount();
     }
 
     /** Conta quantas leituras existem no total - usado so para o teste de conexao da Etapa 1. */

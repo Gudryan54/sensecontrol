@@ -19,7 +19,8 @@ class SimuladorSensoresTest {
 
         for (int i = 0; i < 200; i++) {
             double valor = simulador.gerarValorAgua();
-            assertTrue(valor >= 0.3 && valor <= 2.5, "valor fora da faixa normal: " + valor);
+            assertTrue(valor >= SimuladorSensores.AGUA_LITROS_MIN && valor <= SimuladorSensores.AGUA_LITROS_MAX,
+                    "valor fora da faixa normal: " + valor);
         }
     }
 
@@ -30,7 +31,7 @@ class SimuladorSensoresTest {
 
         assertTrue(simulador.isModoAnomaliaAtivo());
         for (int i = 0; i < 20; i++) {
-            assertEquals(8.0, simulador.gerarValorAgua());
+            assertEquals(SimuladorSensores.AGUA_LITROS_ANOMALIA, simulador.gerarValorAgua());
         }
     }
 
@@ -40,8 +41,18 @@ class SimuladorSensoresTest {
 
         for (int i = 0; i < 200; i++) {
             double valor = simulador.gerarValorEnergia();
-            assertTrue(valor >= 80.0 && valor <= 350.0, "valor fora da faixa esperada: " + valor);
+            assertTrue(valor >= SimuladorSensores.ENERGIA_WH_MIN && valor <= SimuladorSensores.ENERGIA_WH_MAX,
+                    "valor fora da faixa esperada: " + valor);
         }
+    }
+
+    @Test
+    void consumoNormalNaoPassaDoLimiteEmCincoMinutos() {
+        // 5 minutos de simulação (75 leituras a cada 4 s) no pior caso, sem vazamento,
+        // não podem disparar o alerta - senão ele aparece antes de o vazamento ser ativado.
+        double piorCasoCincoMinutos = 75 * SimuladorSensores.AGUA_LITROS_MAX;
+        assertTrue(piorCasoCincoMinutos <= com.sensecontrol.regras.DetectorDesperdicio.LIMITE_AGUA_LITROS_POR_DIA,
+                "consumo normal atingiria o limite em menos de 5 minutos: " + piorCasoCincoMinutos);
     }
 
     @Test

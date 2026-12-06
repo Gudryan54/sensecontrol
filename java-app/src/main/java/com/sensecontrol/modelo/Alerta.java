@@ -17,6 +17,14 @@ public final class Alerta {
     public static final String NIVEL_MEDIO = "medio";
     public static final String NIVEL_ALTO = "alto";
 
+    /**
+     * Tipo do alerta de consumo de água acima do limite diário. Fica aqui (e não
+     * em DetectorDesperdicio) para que quem GERA o alerta e quem GERA a
+     * recomendação usem exatamente a mesma string - antes eram dois literais
+     * diferentes e a recomendação específica de vazamento nunca era escolhida.
+     */
+    public static final String TIPO_CONSUMO_AGUA_ACIMA_DO_NORMAL = "consumo_agua_acima_do_normal";
+
     private final String id;
     private final int sensorId;
     private final String tipo;

@@ -47,7 +47,8 @@ java-app/
     └── test/java/com/sensecontrol/
         ├── modelo/LeituraTest.java                 # conversao objeto/documento (sem banco)
         ├── simulador/SimuladorSensoresTest.java     # faixas de valor simulado (sem banco)
-        └── regras/DetectorDesperdicioTest.java      # regra de desperdicio (sem banco)
+        ├── regras/DetectorDesperdicioTest.java      # regra de desperdicio (sem banco)
+        └── recomendacao/GeradorRecomendacaoTest.java # alerta de agua gera a recomendacao de vazamento
 ```
 
 ## Como configurar o MongoDB Atlas (gratuito)
@@ -86,11 +87,19 @@ java -jar target/sensecontrol-java.jar
 
 ## Roteiro de demonstracao sugerido
 
-1. Abrir a aplicacao (`java -jar target/sensecontrol-java.jar`) - a tela mostra "Conectado ao MongoDB" e os tiles de agua/energia vazios ("Ainda sem leituras").
+0. **Antes de gravar:** clicar em **"Limpar dados de hoje"** (confirma a pergunta). Isso apaga do MongoDB as leituras, alertas e recomendacoes de *hoje* - necessario porque o detector so gera **um alerta por dia**; sem limpar, uma segunda demonstracao no mesmo dia nao mostra o alerta aparecendo. Dias anteriores nao sao afetados (o grafico de historico continua com eles).
+1. Abrir a aplicacao (`java -jar target/sensecontrol-java.jar`) - a tela mostra "Conectado ao MongoDB" e os tiles de agua/energia; o card de agua mostra o **limite diario de 40 litros**.
 2. Clicar em **"Iniciar simulação"** - a cada ~4 segundos uma leitura nova de agua e uma de energia sao geradas e gravadas no MongoDB.
-3. Esperar um ciclo de atualizacao (ate 5 segundos) - os tiles e os graficos de historico comecam a preencher com os valores reais gravados no banco.
-4. Marcar a caixa **"Simular vazamento de agua"** - o simulador passa a gravar um valor de agua alto e constante. Depois de o consumo acumulado do dia passar de 40 litros (`DetectorDesperdicio.LIMITE_AGUA_LITROS_POR_DIA`), um alerta aparece no painel da direita, junto com a recomendacao gerada automaticamente.
-5. (Opcional) Abrir o MongoDB Atlas (aba "Browse Collections" do cluster) e mostrar as colecoes `leituras`, `alertas` e `recomendacoes` sendo preenchidas - evidencia visual de que e o MongoDB real recebendo os dados, nao algo simulado so na tela.
+3. Esperar um ciclo de atualizacao (ate 5 segundos) - os tiles e os graficos de historico comecam a preencher com os valores reais gravados no banco. Em modo normal, a agua gera ~0,05 a 0,40 L por leitura: o limite nao e atingido em uma demonstracao de poucos minutos.
+4. Marcar a caixa **"Simular vazamento de agua"** - o simulador passa a gravar 8 L por leitura. Em ~20-30 segundos o consumo do dia passa de 40 litros (`DetectorDesperdicio.LIMITE_AGUA_LITROS_POR_DIA`): o card de agua fica **vermelho** ("Acima do limite diario") e o alerta aparece no painel da direita, junto com a recomendacao "Verifique possiveis vazamentos".
+5. Abrir o MongoDB Atlas (aba "Browse Collections" do cluster) e mostrar as colecoes `leituras`, `alertas` e `recomendacoes` sendo preenchidas - evidencia visual de que e o MongoDB real recebendo os dados, nao algo simulado so na tela.
+
+## Correcoes da revisao de dezembro/2026
+
+- **Recomendacao especifica nunca aparecia (bug):** o detector gravava o alerta com tipo `consumo_agua_acima_do_normal`, mas o `GeradorRecomendacao` procurava `consumo_acima_do_normal` - strings diferentes, entao sempre caia na recomendacao generica. Agora os dois usam a mesma constante (`Alerta.TIPO_CONSUMO_AGUA_ACIMA_DO_NORMAL`) e ha um teste (`GeradorRecomendacaoTest`) cobrindo isso.
+- **Unidade de energia errada (bug):** o sensor de energia era exibido em `kWh`, mas o simulador gera valores em Wh (80 a 350 por leitura) - a tela mostrava milhares de "kWh". Unidade corrigida para `Wh`.
+- **Alerta disparava sem vazamento:** com a faixa normal antiga (0,3 a 2,5 L a cada 4 s) o limite de 40 L era atingido em ~2 minutos so com consumo normal. Faixa reduzida para 0,05 a 0,40 L, com teste garantindo que 5 minutos de consumo normal (pior caso) nao passam do limite.
+- **Botao "Limpar dados de hoje"** e **destaque do limite no card de agua**, para a demonstracao poder ser repetida e o alerta ficar evidente na tela.
 
 ## O que esta pronto nesta entrega
 
@@ -100,7 +109,7 @@ java -jar target/sensecontrol-java.jar
 - **Etapa 4 - Grafico de historico.** `HistoricoPanel` desenha o consumo diario dos ultimos 7 dias por sensor.
 - **Etapa 5 - Deteccao de desperdicio.** `DetectorDesperdicio` gera um alerta quando o consumo de agua do dia passa do limite esperado, sem repetir o mesmo alerta no mesmo dia.
 - **Etapa 6 - Recomendacoes.** `GeradorRecomendacao` cria uma recomendacao textual a partir de cada alerta, exibida junto dele.
-- **Testes automatizados** da logica pura (conversao objeto/documento, faixas de geracao simulada, regra de desperdicio) - nenhum deles depende de um MongoDB real rodando.
+- **Testes automatizados** da logica pura (conversao objeto/documento, faixas de geracao simulada, regra de desperdicio, escolha da recomendacao) - nenhum deles depende de um MongoDB real rodando.
 - **Empacotamento** - `mvn package` ja gera um jar executavel unico, com o driver do MongoDB incluso (`maven-shade-plugin`, configurado desde a Etapa 1).
 
 ## O que não foi implementado (por honestidade, não por esquecimento)

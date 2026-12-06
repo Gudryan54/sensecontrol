@@ -46,14 +46,27 @@ public final class AlertaRepositorio {
         return alertas;
     }
 
+    /**
+     * Apaga os alertas criados hoje - usado pelo botão "Limpar dados de hoje". Sem isso,
+     * como o detector só gera um alerta por dia, uma segunda demonstração no mesmo dia
+     * não mostraria o alerta aparecendo.
+     *
+     * @return quantidade de documentos apagados
+     */
+    public long excluirCriadosHoje() {
+        return colecao().deleteMany(gte("criadoEm", inicioDeHoje())).getDeletedCount();
+    }
+
+    private static Date inicioDeHoje() {
+        return Date.from(LocalDate.now(FUSO_HORARIO).atStartOfDay(FUSO_HORARIO).toInstant());
+    }
+
     /** Usado pelo detector de desperdício para não gerar o mesmo alerta várias vezes no mesmo dia. */
     public boolean existeAlertaHoje(int sensorId, String tipo) {
-        Date inicioDeHoje = Date.from(LocalDate.now(FUSO_HORARIO).atStartOfDay(FUSO_HORARIO).toInstant());
-
         Document encontrado = colecao().find(and(
                 eq("sensorId", sensorId),
                 eq("tipo", tipo),
-                gte("criadoEm", inicioDeHoje))).first();
+                gte("criadoEm", inicioDeHoje()))).first();
 
         return encontrado != null;
     }

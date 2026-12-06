@@ -22,7 +22,7 @@ public final class DetectorDesperdicio {
     /** Limite diário de água, em litros, acima do qual o consumo é considerado suspeito. */
     public static final double LIMITE_AGUA_LITROS_POR_DIA = 40.0;
 
-    private static final String TIPO_ALERTA_AGUA = "consumo_agua_acima_do_normal";
+    private static final String TIPO_ALERTA_AGUA = Alerta.TIPO_CONSUMO_AGUA_ACIMA_DO_NORMAL;
 
     private final AlertaRepositorio alertaRepositorio;
     private final RecomendacaoRepositorio recomendacaoRepositorio;

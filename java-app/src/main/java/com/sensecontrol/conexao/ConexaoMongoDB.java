@@ -44,7 +44,7 @@ public final class ConexaoMongoDB {
     public static String testarConexao() {
         try {
             Document resposta = obterBanco().runCommand(new Document("ping", 1));
-            boolean ok = resposta.getDouble("ok") == 1.0;
+            boolean ok = resposta.get("ok") instanceof Number numero && numero.doubleValue() == 1.0;
             return ok ? null : "O servidor respondeu, mas sem confirmar o ping.";
         } catch (MongoException e) {
             return e.getMessage();

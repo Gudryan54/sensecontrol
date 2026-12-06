@@ -29,13 +29,19 @@ public final class SimuladorSensores {
 
     private static final ZoneId FUSO_HORARIO = ZoneId.of("America/Sao_Paulo");
 
-    private static final double AGUA_LITROS_MIN = 0.3;
-    private static final double AGUA_LITROS_MAX = 2.5;
+    /*
+     * Faixa "normal" pequena de propósito: com média de ~0,2 L por leitura (a cada 4 s),
+     * o consumo do dia leva mais de 10 minutos para passar do limite de 40 L. Assim, numa
+     * demonstração de poucos minutos, o alerta só aparece quando o vazamento é ativado -
+     * com a faixa antiga (0,3 a 2,5 L) o limite era atingido em ~2 minutos mesmo sem vazamento.
+     */
+    static final double AGUA_LITROS_MIN = 0.05;
+    static final double AGUA_LITROS_MAX = 0.40;
     /** Valor constante usado no modo "simular vazamento" - alto e repetido de propósito. */
-    private static final double AGUA_LITROS_ANOMALIA = 8.0;
+    static final double AGUA_LITROS_ANOMALIA = 8.0;
 
-    private static final double ENERGIA_WH_MIN = 80.0;
-    private static final double ENERGIA_WH_MAX = 350.0;
+    static final double ENERGIA_WH_MIN = 80.0;
+    static final double ENERGIA_WH_MAX = 350.0;
 
     private static final int INTERVALO_SEGUNDOS = 4;
 

@@ -9,6 +9,7 @@ import com.sensecontrol.modelo.Sensor;
 import com.sensecontrol.repositorio.AlertaRepositorio;
 import com.sensecontrol.repositorio.ConsumoDiarioRepositorio;
 import com.sensecontrol.repositorio.LeituraRepositorio;
+import com.sensecontrol.regras.DetectorDesperdicio;
 import com.sensecontrol.repositorio.RecomendacaoRepositorio;
 import com.sensecontrol.simulador.SimuladorSensores;
 
@@ -56,6 +57,7 @@ public class TelaPrincipal extends JFrame {
 
     private final JButton botaoSimulador = new JButton("Iniciar simulação");
     private final JCheckBox checkboxAnomalia = new JCheckBox("Simular vazamento de água");
+    private final JButton botaoLimpar = new JButton("Limpar dados de hoje");
 
     private final Timer timerAtualizacao = new Timer(INTERVALO_ATUALIZACAO_MS, e -> atualizarDadosEmBackground());
 
@@ -100,6 +102,8 @@ public class TelaPrincipal extends JFrame {
         topo.add(statusLabel);
         add(topo, BorderLayout.NORTH);
 
+        tileAgua.definirLimiteDiario(DetectorDesperdicio.LIMITE_AGUA_LITROS_POR_DIA);
+
         JPanel grade = new JPanel(new GridLayout(2, 2, 16, 16));
         grade.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 8));
         grade.add(tileAgua);
@@ -118,6 +122,10 @@ public class TelaPrincipal extends JFrame {
         checkboxAnomalia.addActionListener(e -> simuladorSensores.alternarModoAnomalia(checkboxAnomalia.isSelected()));
         controles.add(botaoSimulador);
         controles.add(checkboxAnomalia);
+
+        botaoLimpar.setToolTipText("Apaga leituras, alertas e recomendações de hoje para recomeçar a demonstração do zero");
+        botaoLimpar.addActionListener(e -> limparDadosDeHoje());
+        controles.add(botaoLimpar);
         add(controles, BorderLayout.SOUTH);
     }
 
@@ -148,6 +156,52 @@ public class TelaPrincipal extends JFrame {
             simuladorSensores.iniciar();
             botaoSimulador.setText("Parar simulação");
         }
+    }
+
+    /**
+     * Recomeça a demonstração do zero: para o simulador, desliga o vazamento e apaga do
+     * MongoDB as leituras, alertas e recomendações de hoje (dias anteriores ficam intactos).
+     * Necessário porque o detector só gera um alerta por dia - sem isso, uma segunda
+     * demonstração no mesmo dia não mostraria o alerta aparecendo.
+     */
+    private void limparDadosDeHoje() {
+        int resposta = JOptionPane.showConfirmDialog(this,
+                "Apagar todas as leituras, alertas e recomendações de HOJE no MongoDB?\n"
+                        + "Os dados de dias anteriores não são afetados.",
+                "Limpar dados de hoje", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (resposta != JOptionPane.YES_OPTION) {
+            return;
+        }
+
+        simuladorSensores.parar();
+        simuladorSensores.alternarModoAnomalia(false);
+        botaoSimulador.setText("Iniciar simulação");
+        checkboxAnomalia.setSelected(false);
+        botaoLimpar.setEnabled(false);
+        definirStatus("Limpando dados de hoje...", Color.GRAY);
+
+        new SwingWorker<Long, Void>() {
+            @Override
+            protected Long doInBackground() {
+                LocalDate hoje = LocalDate.now(FUSO_HORARIO);
+                return leituraRepositorio.excluirDoDia(hoje)
+                        + alertaRepositorio.excluirCriadosHoje()
+                        + recomendacaoRepositorio.excluirCriadasHoje();
+            }
+
+            @Override
+            protected void done() {
+                botaoLimpar.setEnabled(true);
+                try {
+                    long apagados = get();
+                    definirStatus("Dados de hoje apagados (%d documentos). Conectado ao MongoDB".formatted(apagados),
+                            new Color(0x1E7A34));
+                    atualizarDadosEmBackground();
+                } catch (Exception e) {
+                    definirStatus("Erro ao limpar dados: " + e.getMessage(), new Color(0xB3261E));
+                }
+            }
+        }.execute();
     }
 
     private void testarConexaoInicial() {

@@ -25,12 +25,17 @@ public class ConsumoTilePanel extends JPanel {
     private static final ZoneId FUSO_HORARIO = ZoneId.of("America/Sao_Paulo");
     private static final DateTimeFormatter FORMATO_HORA = DateTimeFormatter.ofPattern("HH:mm:ss");
     private static final int RAIO_CANTO = 18;
+    private static final Color COR_ALERTA = new Color(0xB3261E);
 
     private final Sensor sensor;
     private final Color corTema;
     private final JLabel tituloLabel = new JLabel();
     private final JLabel consumoHojeLabel = new JLabel();
     private final JLabel ultimaLeituraLabel = new JLabel();
+    private final JLabel limiteLabel = new JLabel();
+    private final Color corTextoPadrao;
+    /** Limite diário exibido no card (0 = sem limite, ex.: energia nesta entrega). */
+    private double limiteDiario = 0.0;
 
     public ConsumoTilePanel(Sensor sensor, Color corTema) {
         this.sensor = sensor;
@@ -48,6 +53,11 @@ public class ConsumoTilePanel extends JPanel {
         tituloLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         consumoHojeLabel.setFont(consumoHojeLabel.getFont().deriveFont(Font.BOLD, 28f));
+        corTextoPadrao = consumoHojeLabel.getForeground();
+
+        limiteLabel.setFont(limiteLabel.getFont().deriveFont(13f));
+        limiteLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        limiteLabel.setVisible(false);
         consumoHojeLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         ultimaLeituraLabel.setForeground(Color.GRAY);
@@ -59,6 +69,8 @@ public class ConsumoTilePanel extends JPanel {
         add(consumoHojeLabel);
         add(Box.createVerticalStrut(6));
         add(ultimaLeituraLabel);
+        add(Box.createVerticalStrut(6));
+        add(limiteLabel);
 
         exibirCarregando();
     }
@@ -81,6 +93,12 @@ public class ConsumoTilePanel extends JPanel {
         super.paintComponent(g);
     }
 
+    /** Mostra no card o limite diário e destaca em vermelho quando o consumo passa dele. */
+    public void definirLimiteDiario(double limite) {
+        this.limiteDiario = limite;
+        limiteLabel.setVisible(limite > 0);
+    }
+
     public void exibirCarregando() {
         consumoHojeLabel.setText("...");
         ultimaLeituraLabel.setText("Carregando...");
@@ -88,6 +106,15 @@ public class ConsumoTilePanel extends JPanel {
 
     public void atualizar(double consumoHoje, Optional<Leitura> ultimaLeitura) {
         consumoHojeLabel.setText("%.2f %s hoje".formatted(consumoHoje, sensor.getUnidadeMedida()));
+
+        if (limiteDiario > 0) {
+            boolean acimaDoLimite = consumoHoje > limiteDiario;
+            consumoHojeLabel.setForeground(acimaDoLimite ? COR_ALERTA : corTextoPadrao);
+            limiteLabel.setForeground(acimaDoLimite ? COR_ALERTA : Color.GRAY);
+            limiteLabel.setText(acimaDoLimite
+                    ? "⚠ Acima do limite diário (%.0f %s)".formatted(limiteDiario, sensor.getUnidadeMedida())
+                    : "Limite diário: %.0f %s".formatted(limiteDiario, sensor.getUnidadeMedida()));
+        }
 
         if (ultimaLeitura.isPresent()) {
             Leitura leitura = ultimaLeitura.get();

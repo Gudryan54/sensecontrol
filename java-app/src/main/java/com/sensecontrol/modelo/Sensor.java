@@ -12,7 +12,7 @@ package com.sensecontrol.modelo;
 public enum Sensor {
 
     AGUA(1, "agua", "litros"),
-    ENERGIA(2, "energia", "kWh");
+    ENERGIA(2, "energia", "Wh");
 
     private final int id;
     private final String tipo;

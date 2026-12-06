@@ -18,7 +18,7 @@ public final class GeradorRecomendacao {
 
     public static Recomendacao paraAlerta(Alerta alerta) {
         return switch (alerta.getTipo()) {
-            case "consumo_acima_do_normal" -> Recomendacao.nova(
+            case Alerta.TIPO_CONSUMO_AGUA_ACIMA_DO_NORMAL -> Recomendacao.nova(
                     alerta.getId(),
                     "Verifique possíveis vazamentos",
                     "O consumo de água de hoje está bem acima do normal e constante - "
